@@ -26,8 +26,8 @@ const setProperties = (data: Record<string, any>) => {
     ipcRenderer.send('player-set-properties', data);
 };
 
-const autoNext = (url?: string) => {
-    ipcRenderer.send('player-auto-next', url);
+const autoNext = (url?: string, artwork?: string) => {
+    ipcRenderer.send('player-auto-next', url, artwork);
 };
 
 const currentTime = () => {
@@ -62,12 +62,18 @@ const seekTo = (seconds: number) => {
     ipcRenderer.send('player-seek-to', seconds);
 };
 
-const setQueue = (current?: string, next?: string, pause?: boolean) => {
-    ipcRenderer.send('player-set-queue', current, next, pause);
+const setQueue = (
+    current?: string,
+    next?: string,
+    pause?: boolean,
+    currentArtwork?: string,
+    nextArtwork?: string,
+) => {
+    ipcRenderer.send('player-set-queue', current, next, pause, currentArtwork, nextArtwork);
 };
 
-const setQueueNext = (url?: string) => {
-    ipcRenderer.send('player-set-queue-next', url);
+const setQueueNext = (url?: string, artwork?: string) => {
+    ipcRenderer.send('player-set-queue-next', url, artwork);
 };
 
 const stop = () => {

@@ -1,7 +1,9 @@
-import { app, ipcMain, powerMonitor } from 'electron';
-import { access, rm } from 'fs/promises';
+import { app, ipcMain, net, powerMonitor } from 'electron';
+import { access, mkdir, readdir, rm, stat, writeFile } from 'fs/promises';
 import uniq from 'lodash/uniq';
 import MpvAPI from 'node-mpv';
+import { createHash } from 'node:crypto';
+import path from 'node:path';
 import { pid } from 'node:process';
 import process from 'process';
 
@@ -478,55 +480,126 @@ ipcMain.on('player-seek-to', async (_event, time: number) => {
 });
 
 // Sets the queue in position 0 and 1 to the given data. Used when manually starting a song or using the next/prev buttons
-ipcMain.on('player-set-queue', async (_event, current?: string, next?: string, pause?: boolean) => {
-    if (!current && !next) {
-        try {
-            await getMpvInstance()?.clearPlaylist();
-            await getMpvInstance()?.pause();
-            return;
-        } catch (err: any | NodeMpvError) {
-            mpvLog({ action: `Failed to clear play queue` }, err);
-        }
-    }
+const artworkCacheDirectory = path.join(app.getPath('userData'), 'mpv-artwork-cache');
+let lastArtworkCacheCleanup = 0;
 
-    // When pause is requested (e.g. preload after reload while UI is STOPPED/PAUSED), mpv still
-    // briefly resumes on load. Suppress those events so they do not overwrite renderer status.
-    const shouldSuppressLoadEvents = pause === true;
-    if (shouldSuppressLoadEvents) {
-        suppressRendererPlaybackEvents = true;
+const cacheMpvArtwork = async (artworkUrl?: string) => {
+    if (!artworkUrl) {
+        return undefined;
     }
 
     try {
-        if (current) {
+        const response = await net.fetch(artworkUrl);
+        if (!response.ok) {
+            throw new Error(`Artwork request failed with status ${response.status}`);
+        }
+
+        const contentType = response.headers.get('content-type')?.split(';')[0].trim();
+        const extensionByType: Record<string, string> = {
+            'image/jpeg': 'jpg',
+            'image/png': 'png',
+            'image/webp': 'webp',
+        };
+        const extension = contentType ? extensionByType[contentType] : undefined;
+        if (!extension) {
+            throw new Error(`Unsupported artwork type: ${contentType || 'unknown'}`);
+        }
+
+        const image = Buffer.from(await response.arrayBuffer());
+        const filename = `${createHash('sha256').update(artworkUrl).digest('hex')}.${extension}`;
+        await mkdir(artworkCacheDirectory, { recursive: true });
+        const filePath = path.join(artworkCacheDirectory, filename);
+        await writeFile(filePath, image);
+
+        if (Date.now() - lastArtworkCacheCleanup > 24 * 60 * 60 * 1000) {
+            lastArtworkCacheCleanup = Date.now();
+            const staleBefore = Date.now() - 30 * 24 * 60 * 60 * 1000;
+            const cachedFiles = await readdir(artworkCacheDirectory);
+            await Promise.all(
+                cachedFiles.map(async (cachedFile) => {
+                    const cachedPath = path.join(artworkCacheDirectory, cachedFile);
+                    const cachedStat = await stat(cachedPath).catch(() => undefined);
+                    if (cachedStat?.mtimeMs && cachedStat.mtimeMs < staleBefore) {
+                        await rm(cachedPath, { force: true });
+                    }
+                }),
+            );
+        }
+
+        return filePath;
+    } catch (error) {
+        log.warn('Failed to cache MPV artwork', error);
+        return undefined;
+    }
+};
+
+const loadMpvQueueEntry = async (url: string, mode: 'append' | 'replace', artworkUrl?: string) => {
+    const artworkPath = await cacheMpvArtwork(artworkUrl);
+    const options = artworkPath ? { 'cover-art-files': artworkPath } : {};
+    await getMpvInstance()?.commandJSON({
+        command: ['loadfile', url, mode, -1, options],
+    });
+};
+
+ipcMain.on(
+    'player-set-queue',
+    async (
+        _event,
+        current?: string,
+        next?: string,
+        pause?: boolean,
+        currentArtwork?: string,
+        nextArtwork?: string,
+    ) => {
+        if (!current && !next) {
             try {
-                await getMpvInstance()?.load(current, 'replace');
-            } catch (error: any | NodeMpvError) {
-                mpvLog({ action: `Failed to load current song` }, error);
+                await getMpvInstance()?.clearPlaylist();
+                await getMpvInstance()?.pause();
+                return;
+            } catch (err: any | NodeMpvError) {
+                mpvLog({ action: `Failed to clear play queue` }, err);
+            }
+        }
+
+        // When pause is requested (e.g. preload after reload while UI is STOPPED/PAUSED), mpv still
+        // briefly resumes on load. Suppress those events so they do not overwrite renderer status.
+        const shouldSuppressLoadEvents = pause === true;
+        if (shouldSuppressLoadEvents) {
+            suppressRendererPlaybackEvents = true;
+        }
+
+        try {
+            if (current) {
+                try {
+                    await loadMpvQueueEntry(current, 'replace', currentArtwork);
+                } catch (error: any | NodeMpvError) {
+                    mpvLog({ action: `Failed to load current song` }, error);
+                    await getMpvInstance()?.play();
+                }
+
+                if (next) {
+                    await loadMpvQueueEntry(next, 'append', nextArtwork);
+                }
+            }
+
+            if (pause) {
+                await getMpvInstance()?.pause();
+            } else if (pause === false) {
+                // Only force play if pause is explicitly false
                 await getMpvInstance()?.play();
             }
-
-            if (next) {
-                await getMpvInstance()?.load(next, 'append');
+        } catch (err: any | NodeMpvError) {
+            mpvLog({ action: `Failed to set play queue` }, err);
+        } finally {
+            if (shouldSuppressLoadEvents) {
+                suppressRendererPlaybackEvents = false;
             }
         }
-
-        if (pause) {
-            await getMpvInstance()?.pause();
-        } else if (pause === false) {
-            // Only force play if pause is explicitly false
-            await getMpvInstance()?.play();
-        }
-    } catch (err: any | NodeMpvError) {
-        mpvLog({ action: `Failed to set play queue` }, err);
-    } finally {
-        if (shouldSuppressLoadEvents) {
-            suppressRendererPlaybackEvents = false;
-        }
-    }
-});
+    },
+);
 
 // Replaces the queue in position 1 to the given data
-ipcMain.on('player-set-queue-next', async (_event, url?: string) => {
+ipcMain.on('player-set-queue-next', async (_event, url?: string, artwork?: string) => {
     try {
         const size = await getMpvInstance()?.getPlaylistSize();
 
@@ -535,7 +608,7 @@ ipcMain.on('player-set-queue-next', async (_event, url?: string) => {
         }
 
         if (url) {
-            getMpvInstance()?.load(url, 'append');
+            await loadMpvQueueEntry(url, 'append', artwork);
         }
     } catch (err: any | NodeMpvError) {
         mpvLog({ action: `Failed to set play queue` }, err);
@@ -543,7 +616,7 @@ ipcMain.on('player-set-queue-next', async (_event, url?: string) => {
 });
 
 // Sets the next song in the queue when reaching the end of the queue
-ipcMain.on('player-auto-next', async (_event, url?: string) => {
+ipcMain.on('player-auto-next', async (_event, url?: string, artwork?: string) => {
     // Always keep the current song as position 0 in the mpv queue
     // This allows us to easily set update the next song in the queue without
     // disturbing the currently playing song
@@ -556,7 +629,7 @@ ipcMain.on('player-auto-next', async (_event, url?: string) => {
             });
 
         if (url) {
-            await getMpvInstance()?.load(url, 'append');
+            await loadMpvQueueEntry(url, 'append', artwork);
         }
     } catch (err: any | NodeMpvError) {
         mpvLog({ action: `Failed to load next song` }, err);

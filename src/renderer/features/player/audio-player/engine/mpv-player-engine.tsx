@@ -173,7 +173,15 @@ export const MpvPlayerEngine = (props: MpvPlayerEngineProps) => {
                     const safeNextSongUrl = isDifferentNextSong ? nextSongUrl : undefined;
                     const shouldPause =
                         usePlayerStore.getState().player.status !== PlayerStatus.PLAYING;
-                    mpvPlayer.setQueue(currentSongUrl, safeNextSongUrl, shouldPause);
+                    mpvPlayer.setQueue(
+                        currentSongUrl,
+                        safeNextSongUrl,
+                        shouldPause,
+                        playerData.currentSong?.imageUrl ?? undefined,
+                        isDifferentNextSong
+                            ? (playerData.nextSong?.imageUrl ?? undefined)
+                            : undefined,
+                    );
                     hasPopulatedQueueRef.current = true;
                     let seekToAfterInit = -1;
                     if (playerHandoff.pendingLocalSeek > 0 && isMountedRef.current) {
@@ -370,7 +378,7 @@ export const MpvPlayerEngine = (props: MpvPlayerEngineProps) => {
                 }
 
                 const nextSongUrl = song ? await getSongUrl(song, transcode, true) : undefined;
-                mpvPlayer?.setQueueNext(nextSongUrl);
+                mpvPlayer?.setQueueNext(nextSongUrl, song?.imageUrl ?? undefined);
             },
             onPlayerPlay: () => {
                 replaceMpvQueue(transcode);
@@ -440,7 +448,7 @@ async function handleMpvAutoNext(transcode: {
     const nextSongUrl = playerData.nextSong
         ? await getSongUrl(playerData.nextSong, transcode, true)
         : undefined;
-    mpvPlayer?.autoNext(nextSongUrl);
+    mpvPlayer?.autoNext(nextSongUrl, playerData.nextSong?.imageUrl ?? undefined);
 }
 
 async function replaceMpvQueue(transcode: {
@@ -464,5 +472,11 @@ async function replaceMpvQueue(transcode: {
     const nextSongUrl = isDifferentNextSong
         ? await getSongUrl(playerData.nextSong!, transcode, true)
         : undefined;
-    mpvPlayer?.setQueue(currentSongUrl, nextSongUrl, false);
+    mpvPlayer?.setQueue(
+        currentSongUrl,
+        nextSongUrl,
+        false,
+        playerData.currentSong?.imageUrl ?? undefined,
+        isDifferentNextSong ? (playerData.nextSong?.imageUrl ?? undefined) : undefined,
+    );
 }
