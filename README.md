@@ -1,3 +1,19 @@
+## Fork-specific MPV changes
+
+This fork is based on Feishin commit [`65c64d6`](https://github.com/jeffvli/feishin/commit/65c64d6d43048050951a086d22a22165fb19d993) and includes the following MPV playback changes:
+
+- Cache remote track artwork locally and pass the cached file to MPV with `cover-art-files`, allowing MPV to publish the artwork to Windows media controls.
+- Stop playback by shutting down the MPV process so it releases its audio device handle.
+- Include `yocto-queue` as a direct dependency so the Windows package contains the module required by `p-limit` at runtime.
+
+### Manual testing
+
+- **Windows x64 portable build:** The user confirmed that MPV artwork displays and that Stop releases MPV's audio-device handle.
+- **Windows ARM64:** The fork-specific artwork and Stop changes have not been reported as tested on this platform.
+- The separate gapless playback behavior was tested by the user with MPV on a Windows ARM64 Surface and their current Windows machine; this is distinct from testing the fork-specific artwork and Stop changes.
+
+---
+
 <img src="assets/icons/icon.png" alt="logo" title="feishin" align="right" height="60px" width="60px" />
 
 # Feishin
