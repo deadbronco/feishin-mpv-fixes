@@ -5,6 +5,7 @@ import { useEffect, useImperativeHandle, useRef, useState } from 'react';
 
 import { playerHandoff } from './player-handoff';
 
+import { api } from '/@/renderer/api';
 import { eventEmitter } from '/@/renderer/events/event-emitter';
 import { usePlayerEvents } from '/@/renderer/features/player/audio-player/hooks/use-player-events';
 import { getSongUrl } from '/@/renderer/features/player/audio-player/hooks/use-stream-url';
@@ -21,6 +22,7 @@ import {
     useSettingsStore,
 } from '/@/renderer/store';
 import { logger } from '/@/renderer/utils/logger';
+import { LibraryItem, QueueSong } from '/@/shared/types/domain-types';
 import { PlayerStatus } from '/@/shared/types/types';
 
 export interface MpvPlayerEngineHandle extends AudioPlayer {}
@@ -42,6 +44,21 @@ const mpvPlayerListener = isElectron() ? window.api.mpvPlayerListener : null;
 const ipc = isElectron() ? window.api.ipc : null;
 
 const PROGRESS_UPDATE_INTERVAL = 250;
+
+const getMpvArtworkUrl = (song?: QueueSong) => {
+    if (!song) {
+        return undefined;
+    }
+
+    return (
+        song.imageUrl ||
+        api.controller.getImageUrl({
+            apiClientProps: { serverId: song._serverId },
+            query: { id: song.imageId || song.id, itemType: LibraryItem.SONG, size: 400 },
+        }) ||
+        undefined
+    );
+};
 
 export const MpvPlayerEngine = (props: MpvPlayerEngineProps) => {
     const {
@@ -177,10 +194,8 @@ export const MpvPlayerEngine = (props: MpvPlayerEngineProps) => {
                         currentSongUrl,
                         safeNextSongUrl,
                         shouldPause,
-                        playerData.currentSong?.imageUrl ?? undefined,
-                        isDifferentNextSong
-                            ? (playerData.nextSong?.imageUrl ?? undefined)
-                            : undefined,
+                        getMpvArtworkUrl(playerData.currentSong),
+                        isDifferentNextSong ? getMpvArtworkUrl(playerData.nextSong) : undefined,
                     );
                     hasPopulatedQueueRef.current = true;
                     let seekToAfterInit = -1;
@@ -378,7 +393,7 @@ export const MpvPlayerEngine = (props: MpvPlayerEngineProps) => {
                 }
 
                 const nextSongUrl = song ? await getSongUrl(song, transcode, true) : undefined;
-                mpvPlayer?.setQueueNext(nextSongUrl, song?.imageUrl ?? undefined);
+                mpvPlayer?.setQueueNext(nextSongUrl, getMpvArtworkUrl(song));
             },
             onPlayerPlay: () => {
                 replaceMpvQueue(transcode);
@@ -448,7 +463,7 @@ async function handleMpvAutoNext(transcode: {
     const nextSongUrl = playerData.nextSong
         ? await getSongUrl(playerData.nextSong, transcode, true)
         : undefined;
-    mpvPlayer?.autoNext(nextSongUrl, playerData.nextSong?.imageUrl ?? undefined);
+    mpvPlayer?.autoNext(nextSongUrl, getMpvArtworkUrl(playerData.nextSong));
 }
 
 async function replaceMpvQueue(transcode: {
@@ -476,7 +491,7 @@ async function replaceMpvQueue(transcode: {
         currentSongUrl,
         nextSongUrl,
         false,
-        playerData.currentSong?.imageUrl ?? undefined,
-        isDifferentNextSong ? (playerData.nextSong?.imageUrl ?? undefined) : undefined,
+        getMpvArtworkUrl(playerData.currentSong),
+        isDifferentNextSong ? getMpvArtworkUrl(playerData.nextSong) : undefined,
     );
 }

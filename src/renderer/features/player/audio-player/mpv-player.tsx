@@ -110,6 +110,24 @@ export function MpvPlayer() {
             onPlayerStatus: async (properties) => {
                 const status = properties.status;
                 const volume = usePlayerStore.getState().player.volume;
+
+                if (status === PlayerStatus.STOPPED) {
+                    if (audioFadeOnStatusChange) {
+                        await fadeAndSetStatus(
+                            volume,
+                            0,
+                            PLAY_PAUSE_FADE_DURATION,
+                            PlayerStatus.STOPPED,
+                        );
+                    } else {
+                        playerRef.current?.setVolume(0);
+                        setLocalPlayerStatus(PlayerStatus.STOPPED);
+                    }
+
+                    await mpvPlayer?.stop();
+                    return;
+                }
+
                 if (audioFadeOnStatusChange) {
                     if (status === PlayerStatus.PLAYING) {
                         fadeAndSetStatus(0, volume, PLAY_PAUSE_FADE_DURATION, PlayerStatus.PLAYING);
