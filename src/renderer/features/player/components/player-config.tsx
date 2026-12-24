@@ -43,6 +43,7 @@ import { Text } from '/@/shared/components/text/text';
 import { CrossfadeStyle, PlayerStatus, PlayerStyle, PlayerType } from '/@/shared/types/types';
 
 const ipc = isElectron() ? window.api.ipc : null;
+const mpvPlayer = isElectron() ? window.api.mpvPlayer : null;
 
 export const PlayerConfig = () => {
     const { t } = useTranslation();
@@ -124,8 +125,31 @@ export const PlayerConfig = () => {
                 id: 'preservePitch',
                 label: t('setting.preservePitch'),
             },
+            {
+                component: (
+                    <ListConfigBooleanControl
+                        onChange={(value) => {
+                            const audioExclusiveMode = value ? 'yes' : 'no';
+                            setSettings({
+                                playback: {
+                                    ...playbackSettings,
+                                    mpvProperties: {
+                                        ...playbackSettings.mpvProperties,
+                                        audioExclusiveMode,
+                                    },
+                                },
+                            });
+                            mpvPlayer?.setProperties({ 'audio-exclusive': audioExclusiveMode });
+                        }}
+                        value={playbackSettings.mpvProperties.audioExclusiveMode === 'yes'}
+                    />
+                ),
+                id: 'audioExclusiveMode',
+                isHidden: playbackSettings.type !== PlayerType.LOCAL,
+                label: t('setting.audioExclusiveMode'),
+            },
         ],
-        [preservePitch, setPreservePitch, t],
+        [playbackSettings, preservePitch, setPreservePitch, setSettings, t],
     );
 
     const sidebarOptions = useMemo(
